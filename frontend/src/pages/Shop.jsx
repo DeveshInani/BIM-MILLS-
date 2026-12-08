@@ -1,13 +1,59 @@
-import { useState, useEffect, useRef, Suspense } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
-import { OrbitControls, Float, PerspectiveCamera, Environment, Html, useTexture } from '@react-three/drei';
+import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { CheckCircle, Loader, X, Package, Sparkles, MessageCircle } from 'lucide-react';
-import * as THREE from 'three';
+import {
+  ArrowDown,
+  ArrowRight,
+  BriefcaseBusiness,
+  CheckCircle,
+  Factory,
+  GraduationCap,
+  HeartPulse,
+  MessageCircle,
+  Package,
+  X,
+} from 'lucide-react';
 import api from '../api/axiosClient';
 import WhatsAppButton from '../components/WhatsAppButton';
+import { getStoredToken } from '../utils/auth';
 
 const WHATSAPP_PHONE = "919890915839";
+
+const FABRIC_FALLBACK_IMAGES = [
+  '/images/school-uniform.jpg',
+  '/images/groupschool-uniform.jpg',
+  '/images/corporate-uniform.jpg',
+  '/images/hospitalityuniforms.jpg',
+  '/images/medicaluniforms.jpg',
+  '/images/industrialuniforms.jpg',
+  '/images/premiumuniforms.jpg',
+  '/images/fabrics-textile.webp',
+  '/images/fabric_logo_generic.png',
+];
+
+const getProductFallbackImage = (product = {}) => {
+  const haystack = `${product.name || ''} ${product.title || ''} ${product.category || ''} ${product.quality || ''}`.toLowerCase();
+
+  if (haystack.includes('school') || haystack.includes('college') || haystack.includes('uniform')) {
+    return '/images/school-uniform.jpg';
+  }
+  if (haystack.includes('corporate')) {
+    return '/images/corporate-uniform.jpg';
+  }
+  if (haystack.includes('hospital') || haystack.includes('medical')) {
+    return '/images/medicaluniforms.jpg';
+  }
+  if (haystack.includes('industrial') || haystack.includes('workwear')) {
+    return '/images/industrialuniforms.jpg';
+  }
+  if (haystack.includes('premium') || haystack.includes('fashion')) {
+    return '/images/premiumuniforms.jpg';
+  }
+  if (haystack.includes('fabric') || haystack.includes('textile')) {
+    return '/images/fabrics-textile.webp';
+  }
+
+  return FABRIC_FALLBACK_IMAGES[0];
+};
 
 const createFallbackEnquiryEmail = (phone) => {
   const digits = String(phone || "").replace(/\D/g, "") || "customer";
@@ -35,100 +81,13 @@ const buildEnquiryMessage = (product, enquiryForm) => {
   return lines.join("\n");
 };
 
-const fallbackProducts = [
-  {
-    id: 1,
-    name: "Premium PPE Kit",
-    quality: "PPE Equipment",
-    price: 499,
-    image: "https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=400",
-    minOrder: 100,
-  },
-  {
-    id: 2,
-    name: "Surgical Face Masks",
-    quality: "3-Layer Medical",
-    price: 299,
-    image: "https://images.unsplash.com/photo-1585155770138-a47e93ba59c2?w=400",
-    minOrder: 50,
-  },
-];
-
-const Product3DCard = ({ product, index, onClick }) => {
-  const meshRef = useRef();
-  const [hovered, setHovered] = useState(false);
-  const colors = ['#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b', '#10b981', '#06b6d4'];
-  const color = colors[index % colors.length];
-  const texture = useTexture('/efab/thumbnail.png', (loadedTexture) => {
-    loadedTexture.wrapS = THREE.RepeatWrapping;
-    loadedTexture.wrapT = THREE.RepeatWrapping;
-  });
-
-  useFrame((state) => {
-    if (!meshRef.current) return;
-
-    meshRef.current.rotation.y = state.clock.elapsedTime * 0.4;
-    const targetScale = hovered ? 1.1 : 1;
-    meshRef.current.scale.lerp(
-      new THREE.Vector3(targetScale, targetScale, targetScale),
-      0.1
-    );
-  });
-
-  return (
-    <Float speed={2} rotationIntensity={0.3} floatIntensity={0.5}>
-      <mesh
-        ref={meshRef}
-        onPointerOver={() => setHovered(true)}
-        onPointerOut={() => setHovered(false)}
-        onClick={onClick}
-      >
-        <boxGeometry args={[2.5, 3.5, 0.15]} />
-        <meshStandardMaterial
-          map={texture}
-          color={color}
-          roughness={0.2}
-          metalness={0.8}
-          emissive={color}
-          emissiveIntensity={hovered ? 0.3 : 0.1}
-        />
-      </mesh>
-
-      <mesh position={[0, 0, 0.08]}>
-        <boxGeometry args={[2.6, 3.6, 0.01]} />
-        <meshBasicMaterial color={color} transparent opacity={hovered ? 0.5 : 0.2} />
-      </mesh>
-    </Float>
-  );
-};
-
-const ProductScene = ({ product, index, onProductClick }) => {
-  return (
-    <Suspense fallback={<Html center><div className="text-white font-bold">Loading...</div></Html>}>
-      <PerspectiveCamera makeDefault position={[0, 0, 5]} fov={50} />
-      <OrbitControls
-        enablePan={false}
-        enableZoom={true}
-        minDistance={4}
-        maxDistance={7}
-        autoRotate={false}
-      />
-      <ambientLight intensity={0.5} />
-      <pointLight position={[10, 10, 10]} intensity={2} color="#ffffff" />
-      <pointLight position={[-10, -10, -10]} intensity={1} color="#3b82f6" />
-      <spotLight position={[0, 10, 0]} angle={0.3} penumbra={1} intensity={2} color="#8b5cf6" />
-      <Product3DCard product={product} index={index} onClick={onProductClick} />
-      <Environment preset="city" />
-    </Suspense>
-  );
-};
-
 export default function Shop({ mode = 'light' }) {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedCategory, setSelectedCategory] = useState("All");
+  const [error, setError] = useState('');
   const [showEnquiryModal, setShowEnquiryModal] = useState(false);
   const [selectedEnquiryProduct, setSelectedEnquiryProduct] = useState(null);
+  const [selectedDetailProduct, setSelectedDetailProduct] = useState(null);
   const [enquiryLoading, setEnquiryLoading] = useState(false);
   const [enquirySuccess, setEnquirySuccess] = useState(false);
   const [enquiryForm, setEnquiryForm] = useState({
@@ -140,41 +99,43 @@ export default function Shop({ mode = 'light' }) {
   });
 
   const darkMode = mode === 'dark';
-  const categories = ["All"];
 
-  useEffect(() => {
-    const fetchProducts = async () => {
-      try {
-        setLoading(true);
-        const response = await Promise.race([
-          api.get('/api/readymade-products'),
-          new Promise((_, reject) =>
-            setTimeout(() => reject(new Error('Request timeout')), 5000)
-          )
-        ]);
+  const fetchProducts = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError('');
+      const response = await Promise.race([
+        api.get('/api/readymade-products'),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('Request timeout')), 5000)
+        )
+      ]);
 
-        const productsWithDefaults = (response.data || []).map(product => ({
-          ...product,
-          minOrder: parseInt(product.quantity?.split(' ')[0], 10) || 50,
-          price: parseInt(product.price, 10) || 0,
-          image: product.image || ""
-        }));
+      const productsWithDefaults = (response.data || []).map(product => ({
+        ...product,
+        quality: product.quality || product.category || 'Uniform',
+        minOrder: Number.parseInt(product.quantity?.split(' ')[0], 10) || null,
+        price: Number.parseInt(product.price, 10) || null,
+        image: product.image || getProductFallbackImage(product)
+      }));
 
-        setProducts(productsWithDefaults);
-      } catch (err) {
-        console.log('Using fallback products...');
-        setProducts(fallbackProducts);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchProducts();
+      setProducts(productsWithDefaults);
+    } catch (err) {
+      console.error('Failed to load uniform products:', err);
+      setProducts([]);
+      setError('We couldn’t load the uniform collection. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
+    fetchProducts();
+  }, [fetchProducts]);
+
+  useEffect(() => {
     const fetchUserData = async () => {
-      const token = localStorage.getItem('userToken');
+      const token = getStoredToken('user');
       if (!token) return;
 
       try {
@@ -192,8 +153,6 @@ export default function Shop({ mode = 'light' }) {
 
     fetchUserData();
   }, []);
-
-  const filteredProducts = products;
 
   const resetEnquiryModal = () => {
     setShowEnquiryModal(false);
@@ -258,163 +217,193 @@ export default function Shop({ mode = 'light' }) {
     }
   };
 
-  if (loading) {
-    return (
-      <div className={`min-h-screen flex items-center justify-center ${darkMode ? 'bg-gradient-to-br from-slate-950 via-blue-950 to-slate-950' : 'bg-white'}`}>
-        <div className="text-center">
-          <Loader className="w-12 h-12 animate-spin mx-auto mb-4 text-blue-600" />
-          <p className={darkMode ? 'text-gray-400' : 'text-gray-600'}>Loading products...</p>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className={`min-h-screen transition-colors duration-300 ${darkMode ? 'bg-gradient-to-br from-slate-950 via-blue-950 to-slate-950' : 'bg-white'}`}>
-      <div className="relative py-20 px-4 overflow-hidden">
-        <div className="absolute inset-0 overflow-hidden">
-          <div className={`absolute w-96 h-96 rounded-full blur-3xl opacity-20 ${darkMode ? 'bg-blue-500' : 'bg-blue-400'} -top-20 -left-20 animate-pulse`}></div>
-          <div className={`absolute w-96 h-96 rounded-full blur-3xl opacity-20 ${darkMode ? 'bg-purple-500' : 'bg-purple-400'} -bottom-20 -right-20 animate-pulse`} style={{ animationDelay: '1s' }}></div>
-        </div>
-
-        <div className="max-w-7xl mx-auto text-center relative z-10">
+    <div className={`min-h-screen transition-colors duration-300 ${darkMode ? 'bg-slate-950' : 'bg-white'}`}>
+      <div className={`relative isolate overflow-hidden ${darkMode ? 'bg-slate-900' : 'bg-[#f5f7fa]'}`}>
+        <div className="pointer-events-none absolute -right-24 -top-32 h-96 w-96 rounded-full bg-blue-900/[0.06] blur-3xl" />
+        <div className="relative mx-auto grid max-w-7xl gap-10 px-5 py-14 sm:px-8 sm:py-16 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:px-12 lg:py-20">
           <motion.div
-            initial={{ opacity: 0, y: -30 }}
+            initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.8 }}
+            transition={{ duration: 0.65, ease: 'easeOut' }}
           >
-            <div className="inline-flex items-center gap-2 px-6 py-2 rounded-full bg-blue-600/20 border border-blue-500/30 text-blue-400 mb-6 backdrop-blur-sm">
-              <Sparkles size={16} className="animate-pulse" />
-              <span className="text-xs font-black uppercase tracking-widest">Premium Shopping Experience</span>
+            <p className={`mb-4 text-xs font-semibold uppercase tracking-[0.2em] ${darkMode ? 'text-amber-300' : 'text-[#9b7133]'}`}>Uniform solutions / made to order</p>
+            <h2 className={`max-w-2xl text-4xl font-semibold leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl ${darkMode ? 'text-white' : 'text-slate-950'}`}>
+              Ready-made uniforms<span className="text-[#9b7133]">.</span>
+            </h2>
+            <p className={`mt-5 max-w-2xl text-base leading-7 sm:text-lg sm:leading-8 ${darkMode ? 'text-white/70' : 'text-slate-600'}`}>
+              Explore uniform options for schools, institutions, businesses and service teams. Share your requirements with us and our team can help you discuss product details, quantities and customisation.
+            </p>
+            <div className={`mt-6 flex flex-wrap gap-x-5 gap-y-2 text-xs font-medium sm:text-sm ${darkMode ? 'text-white/65' : 'text-slate-600'}`}>
+              <span className="inline-flex items-center gap-2"><GraduationCap size={16} className="text-[#9b7133]" /> Education</span>
+              <span className="inline-flex items-center gap-2"><BriefcaseBusiness size={15} className="text-[#9b7133]" /> Workwear</span>
+              <span className="inline-flex items-center gap-2"><HeartPulse size={15} className="text-[#9b7133]" /> Healthcare</span>
             </div>
-            <h1 className={`text-5xl sm:text-6xl lg:text-7xl font-black mb-6 tracking-tighter ${darkMode ? 'text-white' : 'text-gray-900'}`}>
-              3D Product Gallery<span className="text-blue-600">.</span>
-            </h1>
-            <p className={`text-lg sm:text-xl mb-4 max-w-3xl mx-auto ${darkMode ? 'text-blue-200/70' : 'text-gray-600'}`}>
-              Explore our premium textile solutions in an immersive 3D environment
-            </p>
-            <p className={`text-sm sm:text-base ${darkMode ? 'text-blue-300/50' : 'text-gray-500'}`}>
-              Enquiry Based Orders | Custom Printing | Enterprise Solutions
-            </p>
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+              <a
+                href="#uniform-list"
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#1d3557] px-6 text-sm font-semibold text-white transition-colors duration-300 hover:bg-[#9b7133]"
+              >
+                Browse uniforms <ArrowDown size={16} />
+              </a>
+              <a
+                href="/#contact"
+                className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-full border px-6 text-sm font-semibold transition-colors duration-300 ${darkMode ? 'border-white/20 text-white hover:bg-white/5' : 'border-slate-300 text-slate-800 hover:border-[#9b7133] hover:text-[#805b22]'}`}
+              >
+                Talk to our team <ArrowRight size={16} />
+              </a>
+            </div>
+          </motion.div>
+
+          <motion.div
+            initial={{ opacity: 0, x: 18 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.7, delay: 0.12, ease: 'easeOut' }}
+            className="relative mx-auto w-full max-w-xl"
+          >
+            <div className={`relative aspect-[5/4] overflow-hidden rounded-[2rem] shadow-2xl ${darkMode ? 'shadow-black/30' : 'shadow-slate-900/15'}`}>
+              <img
+                src="/images/groupschool-uniform.jpg"
+                alt="Students wearing coordinated school uniforms"
+                fetchPriority="high"
+                decoding="async"
+                className="h-full w-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/5 to-transparent" />
+              <div className="absolute inset-x-5 bottom-5 text-white sm:inset-x-7 sm:bottom-7">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-amber-300">For teams and institutions</p>
+                <p className="mt-2 max-w-sm text-xl font-semibold leading-snug sm:text-2xl">A considered uniform choice starts with the right conversation.</p>
+              </div>
+              <span className="absolute right-5 top-5 inline-flex items-center gap-2 rounded-full border border-white/25 bg-slate-950/25 px-3 py-2 text-[10px] font-medium uppercase tracking-[0.12em] text-white backdrop-blur-md">
+                <Factory size={13} className="text-amber-300" /> Since 1995
+              </span>
+            </div>
           </motion.div>
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 py-12">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-12">
-          <div className="flex gap-2 flex-wrap w-full sm:w-auto">
-            {categories.map(cat => (
-              <button
-                key={cat}
-                onClick={() => setSelectedCategory(cat)}
-                className={`px-6 py-3 rounded-xl font-bold transition-all text-sm sm:text-base backdrop-blur-sm ${selectedCategory === cat
-                  ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/50'
-                  : darkMode
-                    ? 'bg-white/5 border border-white/10 text-gray-300 hover:bg-white/10'
-                    : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 shadow-md'
-                  }`}
-              >
-                {cat}
-              </button>
-            ))}
+      <div id="uniform-list" className="scroll-mt-24 mx-auto max-w-7xl px-5 py-12 sm:px-8 sm:py-16 lg:px-12">
+        <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className={`text-xs font-semibold uppercase tracking-[0.18em] ${darkMode ? 'text-amber-300' : 'text-[#9b7133]'}`}>Uniform programme</p>
+            <h2 className={`mt-2 text-2xl font-semibold tracking-tight sm:text-3xl ${darkMode ? 'text-white' : 'text-slate-950'}`}>Explore the collection</h2>
+            <p className={`mt-2 max-w-2xl text-sm leading-6 ${darkMode ? 'text-white/55' : 'text-slate-600'}`}>Review the listed options, then enquire about availability, quantities and any specific requirements.</p>
           </div>
-
-          <div className={`px-5 py-3 rounded-2xl text-sm font-bold ${darkMode ? 'bg-white/5 border border-white/10 text-blue-200' : 'bg-blue-50 border border-blue-200 text-blue-700'}`}>
-            Orders available via enquiry only
+          <div className={`inline-flex w-fit items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium ${darkMode ? 'border-white/10 bg-white/5 text-white/70' : 'border-slate-200 bg-slate-50 text-slate-600'}`}>
+            Orders are handled by enquiry
           </div>
         </div>
 
-        <div className="space-y-24">
-          {filteredProducts.map((product, index) => (
+        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+      {loading ? (
+        <div className="col-span-full grid gap-6 sm:grid-cols-2 lg:grid-cols-3" role="status" aria-label="Loading uniform collection">
+          {[0, 1, 2].map((item) => (
+            <div key={item} className={`animate-pulse overflow-hidden rounded-3xl border ${darkMode ? 'border-white/10 bg-slate-900' : 'border-slate-200 bg-white'}`}>
+              <div className={`aspect-[4/3] ${darkMode ? 'bg-white/5' : 'bg-slate-100'}`} />
+              <div className="space-y-3 p-6">
+                <div className={`h-3 w-1/3 rounded ${darkMode ? 'bg-white/10' : 'bg-slate-100'}`} />
+                <div className={`h-5 w-2/3 rounded ${darkMode ? 'bg-white/10' : 'bg-slate-100'}`} />
+                <div className={`h-3 w-full rounded ${darkMode ? 'bg-white/10' : 'bg-slate-100'}`} />
+                <span className="sr-only">Loading products...</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : error ? (
+        <div className={`col-span-full rounded-3xl border px-6 py-12 text-center ${darkMode ? 'border-white/10 bg-slate-900' : 'border-slate-200 bg-slate-50'}`}>
+          <p className={`text-lg font-semibold ${darkMode ? 'text-white' : 'text-slate-900'}`}>The collection is temporarily unavailable.</p>
+          <p className={`mx-auto mt-2 max-w-lg text-sm leading-6 ${darkMode ? 'text-white/60' : 'text-slate-600'}`}>{error}</p>
+          <button
+            type="button"
+            onClick={fetchProducts}
+            className="mt-5 rounded-full bg-[#1d3557] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#9b7133]"
+          >
+            Try again
+          </button>
+        </div>
+      ) : products.length === 0 ? (
+        <div className={`col-span-full rounded-3xl border px-6 py-12 text-center ${darkMode ? 'border-white/10 bg-slate-900' : 'border-slate-200 bg-slate-50'}`}>
+          <p className={`text-lg font-semibold ${darkMode ? 'text-white' : 'text-slate-900'}`}>No items are currently listed.</p>
+          <p className={`mx-auto mt-2 max-w-lg text-sm leading-6 ${darkMode ? 'text-white/60' : 'text-slate-600'}`}>Contact our team to discuss your uniform requirements.</p>
+          <a href="/#contact" className="mt-5 inline-flex rounded-full bg-[#1d3557] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#9b7133]">
+            Contact us
+          </a>
+        </div>
+      ) : (
+        products.map((product, index) => (
             <motion.div
               key={product.id}
-              initial={{ opacity: 0, y: 60 }}
+              initial={{ opacity: 0, y: 24 }}
               whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: "-100px" }}
-              transition={{ duration: 0.6, delay: index * 0.1 }}
-              className={`grid lg:grid-cols-2 gap-12 items-center ${index % 2 === 1 ? 'lg:flex-row-reverse' : ''}`}
+              viewport={{ once: true, amount: 0.18 }}
+              transition={{ duration: 0.55, delay: (index % 3) * 0.08, ease: "easeOut" }}
+              whileHover={{ y: -5 }}
+              className={`group overflow-hidden rounded-3xl border transition-shadow duration-300 hover:shadow-xl ${darkMode
+                ? 'bg-slate-900 border-white/10 hover:shadow-black/30'
+                : 'bg-white border-slate-200 hover:shadow-slate-900/10'
+                }`}
             >
-              <div className={`relative aspect-square rounded-3xl overflow-hidden backdrop-blur-xl border ${darkMode
-                ? 'bg-white/5 border-white/10 shadow-2xl shadow-blue-500/10'
-                : 'bg-gradient-to-br from-gray-50 to-gray-100 border-gray-200 shadow-2xl'
-                } ${index % 2 === 1 ? 'lg:order-2' : ''}`}>
-                <Canvas shadows dpr={[1, 2]}>
-                  <ProductScene
-                    product={product}
-                    index={index}
-                    onProductClick={() => openEnquiryModal(product)}
-                  />
-                </Canvas>
-
-                <div className="absolute top-6 left-6 px-4 py-2 rounded-full bg-blue-600/90 backdrop-blur-md text-white text-xs font-black uppercase tracking-widest shadow-lg">
+              <div className={`relative aspect-[4/3] overflow-hidden ${darkMode ? 'bg-slate-800' : 'bg-slate-100'}`}>
+                <img
+                  src={product.image || getProductFallbackImage(product)}
+                  alt={product.name}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.05]"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/50 via-transparent to-transparent" />
+                <div className="absolute bottom-4 left-4 rounded-full bg-white/90 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-800">
                   {product.quality}
                 </div>
               </div>
 
-              <div className={`${index % 2 === 1 ? 'lg:order-1' : ''}`}>
-                <motion.div
-                  initial={{ opacity: 0, x: index % 2 === 0 ? -30 : 30 }}
-                  whileInView={{ opacity: 1, x: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ duration: 0.6, delay: 0.3 }}
-                >
-                  <div className="mb-6">
-                    <div className="flex items-center gap-3 mb-4">
-                      <Package className="text-blue-500" size={24} />
-                      <span className={`text-sm font-bold ${darkMode ? 'text-blue-400' : 'text-blue-600'}`}>
-                        Min. Enquiry Qty: {product.minOrder} units
-                      </span>
-                    </div>
-
-                    <h2 className={`text-4xl sm:text-5xl font-black mb-4 tracking-tight ${darkMode ? 'text-white' : 'text-gray-900'}`}>
-                      {product.name}
-                    </h2>
-
-                    <p className={`text-lg leading-relaxed mb-6 ${darkMode ? 'text-white/60' : 'text-gray-600'}`}>
-                      Premium quality {product.quality.toLowerCase()} designed for professional applications.
-                    </p>
-
-                    <div className={`inline-block px-8 py-4 rounded-2xl mb-8 ${darkMode
-                      ? 'bg-gradient-to-r from-blue-600/20 to-purple-600/20 border border-blue-500/30'
-                      : 'bg-gradient-to-r from-blue-50 to-purple-50 border border-blue-200'
-                      }`}>
-                      <p className={`text-sm font-bold mb-1 ${darkMode ? 'text-blue-400' : 'text-blue-600'}`}>
-                        Reference Price
-                      </p>
-                      <p className={`text-4xl font-black ${darkMode ? 'text-white' : 'text-gray-900'}`}>
-                        ₹{(product.price || 0).toLocaleString()}
-                        <span className="text-lg font-normal ml-2 opacity-60">per unit</span>
-                      </p>
-                    </div>
+              <div className="p-5 sm:p-6">
+                <div className="mb-5">
+                  <div className="mb-3 flex items-center gap-2 text-xs font-medium text-slate-500">
+                    <Package size={15} className="text-blue-700" />
+                    {product.minOrder ? `Minimum enquiry: ${product.minOrder} units` : 'Bulk quantities discussed by enquiry'}
                   </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <h2 className={`text-xl font-semibold tracking-tight ${darkMode ? 'text-white' : 'text-slate-950'}`}>
+                    {product.name}
+                  </h2>
+                  <p className={`mt-2 text-sm leading-6 ${darkMode ? 'text-white/60' : 'text-slate-600'}`}>
+                    {product.description || product.desc || 'Contact our team to discuss product availability and your uniform requirements.'}
+                  </p>
+                  {product.price ? (
+                    <p className={`mt-4 text-sm ${darkMode ? 'text-white/55' : 'text-slate-500'}`}>
+                      Reference price <span className={`ml-1 font-semibold ${darkMode ? 'text-white' : 'text-slate-900'}`}>₹{product.price.toLocaleString()}</span> / unit
+                    </p>
+                  ) : (
+                    <p className={`mt-4 text-sm ${darkMode ? 'text-white/55' : 'text-slate-500'}`}>Ask our team for current pricing.</p>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
                     <motion.button
                       whileHover={{ scale: 1.02 }}
                       whileTap={{ scale: 0.98 }}
                       onClick={() => openEnquiryModal(product)}
-                      className="py-5 px-8 rounded-2xl bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white font-black text-base uppercase tracking-widest transition-all flex items-center justify-center gap-3 shadow-xl shadow-blue-500/30"
+                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#1d3557] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#9b7133] sm:text-sm"
                     >
-                      <MessageCircle size={20} />
+                      <MessageCircle size={16} />
                       Enquire Now
                     </motion.button>
 
                     <motion.button
                       whileHover={{ scale: 1.02 }}
                       whileTap={{ scale: 0.98 }}
-                      onClick={() => openEnquiryModal(product)}
-                      className={`py-5 px-6 rounded-2xl font-bold text-sm uppercase tracking-wide transition-all ${darkMode
-                        ? 'bg-white/5 border border-white/10 text-white hover:bg-white/10'
-                        : 'bg-white border border-gray-200 text-gray-900 hover:bg-gray-50 shadow-md'
+                      onClick={() => setSelectedDetailProduct(product)}
+                      className={`min-h-11 rounded-xl border px-3 text-xs font-semibold transition-colors sm:text-sm ${darkMode
+                        ? 'border-white/15 text-white hover:bg-white/5'
+                        : 'border-slate-300 text-slate-800 hover:bg-slate-50'
                         }`}
                     >
                       View Details
                     </motion.button>
                   </div>
-                </motion.div>
-              </div>
+                </div>
             </motion.div>
-          ))}
+        ))
+      )}
         </div>
       </div>
 
@@ -424,7 +413,7 @@ export default function Shop({ mode = 'light' }) {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[1400] overflow-y-auto bg-black/70 backdrop-blur-sm"
+            className="fixed inset-0 z-[1400] overflow-y-auto bg-slate-950/75 p-4 backdrop-blur-sm"
             onClick={resetEnquiryModal}
           >
             <div className="min-h-full flex items-start justify-center px-4 py-24 sm:py-28">
@@ -433,16 +422,16 @@ export default function Shop({ mode = 'light' }) {
                 animate={{ scale: 1, y: 0 }}
                 exit={{ scale: 0.94, y: 24 }}
                 onClick={(e) => e.stopPropagation()}
-                className={`w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden max-h-[calc(100vh-7rem)] flex flex-col ${darkMode ? 'bg-gray-900 border border-white/10' : 'bg-white border border-gray-200'}`}
+                className={`w-full max-w-2xl overflow-hidden rounded-3xl border shadow-2xl max-h-[calc(100vh-2rem)] flex flex-col ${darkMode ? 'bg-slate-900 border-white/10' : 'bg-white border-slate-200'}`}
               >
-                <div className={`sticky top-0 z-10 flex items-center justify-between px-6 py-5 border-b ${darkMode ? 'border-white/10 bg-gray-900' : 'border-gray-200 bg-white'}`}>
+                <div className={`sticky top-0 z-10 flex items-center justify-between px-6 py-5 border-b ${darkMode ? 'border-white/10 bg-slate-900' : 'border-slate-200 bg-white'}`}>
                   <div>
-                    <h3 className={`text-2xl font-black ${darkMode ? 'text-white' : 'text-gray-900'}`}>Enquire Now</h3>
-                    <p className={`text-sm mt-1 ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>{selectedEnquiryProduct.name}</p>
+                    <h3 className={`text-xl font-semibold ${darkMode ? 'text-white' : 'text-slate-950'}`}>Enquire Now</h3>
+                    <p className={`text-sm mt-1 ${darkMode ? 'text-white/55' : 'text-slate-600'}`}>{selectedEnquiryProduct.name}</p>
                   </div>
                   <button
                     onClick={resetEnquiryModal}
-                    className={`p-2 rounded-full transition-colors ${darkMode ? 'hover:bg-white/10 text-gray-300' : 'hover:bg-gray-100 text-gray-600'}`}
+                    className={`p-2 rounded-full transition-colors ${darkMode ? 'hover:bg-white/10 text-white/70' : 'hover:bg-slate-100 text-slate-600'}`}
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -452,8 +441,8 @@ export default function Shop({ mode = 'light' }) {
                   {enquirySuccess ? (
                     <div className="py-10 text-center">
                       <CheckCircle className="w-14 h-14 mx-auto mb-4 text-green-500" />
-                      <h4 className={`text-2xl font-black mb-2 ${darkMode ? 'text-white' : 'text-gray-900'}`}>Enquiry Sent</h4>
-                      <p className={darkMode ? 'text-gray-400' : 'text-gray-600'}>
+                      <h4 className={`text-2xl font-semibold mb-2 ${darkMode ? 'text-white' : 'text-slate-900'}`}>Enquiry Sent</h4>
+                      <p className={darkMode ? 'text-white/60' : 'text-slate-600'}>
                         The enquiry has been submitted for the admin dashboard.
                       </p>
                     </div>
@@ -461,59 +450,59 @@ export default function Shop({ mode = 'light' }) {
                     <>
                       <div className="grid sm:grid-cols-2 gap-4">
                         <div>
-                          <label className={`block text-sm font-bold mb-2 ${darkMode ? 'text-gray-200' : 'text-gray-700'}`}>Name *</label>
+                          <label className={`block text-sm font-semibold mb-2 ${darkMode ? 'text-white/80' : 'text-slate-700'}`}>Name *</label>
                           <input
                             value={enquiryForm.name}
                             onChange={(e) => setEnquiryForm({ ...enquiryForm, name: e.target.value })}
-                            className={`w-full px-4 py-3 rounded-xl border ${darkMode ? 'bg-white/5 border-white/10 text-white' : 'bg-white border-gray-300 text-gray-900'}`}
+                            className={`w-full rounded-xl border px-4 py-3 outline-none transition focus:ring-2 focus:ring-[#1d3557]/15 ${darkMode ? 'bg-slate-950 border-white/10 text-white focus:border-amber-300' : 'bg-white border-slate-300 text-slate-900 focus:border-[#1d3557]'}`}
                             placeholder="Enter name"
                           />
                         </div>
                         <div>
-                          <label className={`block text-sm font-bold mb-2 ${darkMode ? 'text-gray-200' : 'text-gray-700'}`}>Phone No *</label>
+                          <label className={`block text-sm font-semibold mb-2 ${darkMode ? 'text-white/80' : 'text-slate-700'}`}>Phone No *</label>
                           <input
                             value={enquiryForm.phone}
                             onChange={(e) => setEnquiryForm({ ...enquiryForm, phone: e.target.value })}
-                            className={`w-full px-4 py-3 rounded-xl border ${darkMode ? 'bg-white/5 border-white/10 text-white' : 'bg-white border-gray-300 text-gray-900'}`}
+                            className={`w-full rounded-xl border px-4 py-3 outline-none transition focus:ring-2 focus:ring-[#1d3557]/15 ${darkMode ? 'bg-slate-950 border-white/10 text-white focus:border-amber-300' : 'bg-white border-slate-300 text-slate-900 focus:border-[#1d3557]'}`}
                             placeholder="Enter phone number"
                           />
                         </div>
                       </div>
 
                       <div>
-                        <label className={`block text-sm font-bold mb-2 ${darkMode ? 'text-gray-200' : 'text-gray-700'}`}>Message / Enquiry</label>
+                        <label className={`block text-sm font-semibold mb-2 ${darkMode ? 'text-white/80' : 'text-slate-700'}`}>Message / Enquiry</label>
                         <textarea
                           rows={4}
                           value={enquiryForm.message}
                           onChange={(e) => setEnquiryForm({ ...enquiryForm, message: e.target.value })}
-                          className={`w-full px-4 py-3 rounded-xl border resize-none ${darkMode ? 'bg-white/5 border-white/10 text-white' : 'bg-white border-gray-300 text-gray-900'}`}
+                          className={`w-full resize-none rounded-xl border px-4 py-3 outline-none transition focus:ring-2 focus:ring-[#1d3557]/15 ${darkMode ? 'bg-slate-950 border-white/10 text-white focus:border-amber-300' : 'bg-white border-slate-300 text-slate-900 focus:border-[#1d3557]'}`}
                           placeholder="Write your enquiry"
                         />
                       </div>
 
                       <div className="grid sm:grid-cols-2 gap-4">
                         <div>
-                          <label className={`block text-sm font-bold mb-2 ${darkMode ? 'text-gray-200' : 'text-gray-700'}`}>Company Name</label>
+                          <label className={`block text-sm font-semibold mb-2 ${darkMode ? 'text-white/80' : 'text-slate-700'}`}>Company Name</label>
                           <input
                             value={enquiryForm.company}
                             onChange={(e) => setEnquiryForm({ ...enquiryForm, company: e.target.value })}
-                            className={`w-full px-4 py-3 rounded-xl border ${darkMode ? 'bg-white/5 border-white/10 text-white' : 'bg-white border-gray-300 text-gray-900'}`}
+                            className={`w-full rounded-xl border px-4 py-3 outline-none transition focus:ring-2 focus:ring-[#1d3557]/15 ${darkMode ? 'bg-slate-950 border-white/10 text-white focus:border-amber-300' : 'bg-white border-slate-300 text-slate-900 focus:border-[#1d3557]'}`}
                             placeholder="Optional"
                           />
                         </div>
                         <div>
-                          <label className={`block text-sm font-bold mb-2 ${darkMode ? 'text-gray-200' : 'text-gray-700'}`}>Quality and Shade</label>
+                          <label className={`block text-sm font-semibold mb-2 ${darkMode ? 'text-white/80' : 'text-slate-700'}`}>Quality and Shade</label>
                           <input
                             value={enquiryForm.qualityAndShade}
                             onChange={(e) => setEnquiryForm({ ...enquiryForm, qualityAndShade: e.target.value })}
-                            className={`w-full px-4 py-3 rounded-xl border ${darkMode ? 'bg-white/5 border-white/10 text-white' : 'bg-white border-gray-300 text-gray-900'}`}
+                            className={`w-full rounded-xl border px-4 py-3 outline-none transition focus:ring-2 focus:ring-[#1d3557]/15 ${darkMode ? 'bg-slate-950 border-white/10 text-white focus:border-amber-300' : 'bg-white border-slate-300 text-slate-900 focus:border-[#1d3557]'}`}
                             placeholder="Optional"
                           />
                         </div>
                       </div>
 
                       <div className={`rounded-2xl p-4 ${darkMode ? 'bg-white/5 border border-white/10' : 'bg-gray-50 border border-gray-200'}`}>
-                        <p className={`text-xs font-black uppercase tracking-widest mb-2 ${darkMode ? 'text-blue-400' : 'text-blue-600'}`}>Message Format</p>
+                        <p className={`text-xs font-semibold uppercase tracking-widest mb-2 ${darkMode ? 'text-amber-300' : 'text-[#9b7133]'}`}>Message Format</p>
                         <pre className={`whitespace-pre-wrap text-sm leading-6 font-sans ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>
 {buildEnquiryMessage(selectedEnquiryProduct, enquiryForm)}
                         </pre>
@@ -529,7 +518,7 @@ export default function Shop({ mode = 'light' }) {
                         <button
                           onClick={handleEnquirySubmit}
                           disabled={enquiryLoading}
-                          className="flex-1 py-4 rounded-2xl font-black text-sm uppercase tracking-widest bg-blue-600 text-white hover:bg-blue-700 transition disabled:opacity-60"
+                          className="flex-1 rounded-xl bg-[#1d3557] py-4 text-sm font-semibold text-white transition-colors hover:bg-[#9b7133] disabled:opacity-60"
                         >
                           {enquiryLoading ? 'Sending...' : 'Send Enquiry'}
                         </button>
@@ -543,26 +532,98 @@ export default function Shop({ mode = 'light' }) {
         )}
       </AnimatePresence>
 
-      <div className="mt-32 mb-20 px-4">
+      <AnimatePresence>
+        {selectedDetailProduct && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[1350] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+            onClick={() => setSelectedDetailProduct(null)}
+          >
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="shop-product-detail-title"
+              initial={{ opacity: 0, y: 18, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.98 }}
+              onClick={(event) => event.stopPropagation()}
+              className={`w-full max-w-2xl overflow-hidden rounded-3xl border shadow-2xl ${darkMode ? 'border-white/10 bg-slate-900' : 'border-slate-200 bg-white'}`}
+            >
+              <div className="relative h-56 sm:h-72">
+                <img
+                  src={selectedDetailProduct.image || getProductFallbackImage(selectedDetailProduct)}
+                  alt={selectedDetailProduct.name}
+                  className="h-full w-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-transparent to-transparent" />
+                <button
+                  type="button"
+                  aria-label="Close product details"
+                  onClick={() => setSelectedDetailProduct(null)}
+                  className="absolute right-4 top-4 rounded-full bg-slate-950/55 p-2 text-white transition-colors hover:bg-slate-950/80"
+                >
+                  <X size={20} />
+                </button>
+                <div className="absolute bottom-5 left-5 right-5">
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-amber-300">{selectedDetailProduct.quality}</p>
+                  <h2 id="shop-product-detail-title" className="mt-2 text-2xl font-semibold text-white sm:text-3xl">
+                    {selectedDetailProduct.name}
+                  </h2>
+                </div>
+              </div>
+
+              <div className="p-5 sm:p-7">
+                <p className={`text-sm leading-6 ${darkMode ? 'text-white/65' : 'text-slate-600'}`}>
+                  For product specifications, available sizes and customisation options, send us an enquiry and our team will help you with the details.
+                </p>
+                <div className={`mt-6 grid grid-cols-2 gap-3 border-y py-4 ${darkMode ? 'border-white/10' : 'border-slate-200'}`}>
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wide text-[#9b7133]">Minimum order</p>
+                    <p className={`mt-1 font-semibold ${darkMode ? 'text-white' : 'text-slate-900'}`}>
+                      {selectedDetailProduct.minOrder ? `${selectedDetailProduct.minOrder} units` : 'Discuss quantity'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wide text-[#9b7133]">Pricing</p>
+                    <p className={`mt-1 font-semibold ${darkMode ? 'text-white' : 'text-slate-900'}`}>
+                      {selectedDetailProduct.price ? `₹${selectedDetailProduct.price.toLocaleString()} / unit` : 'Ask for current pricing'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const product = selectedDetailProduct;
+                    setSelectedDetailProduct(null);
+                    openEnquiryModal(product);
+                  }}
+                  className="mt-6 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#1d3557] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#9b7133]"
+                >
+                  <MessageCircle size={17} /> Enquire about this item
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <div className="my-16 px-5 sm:px-8 lg:px-12">
         <motion.div
-          initial={{ opacity: 0, y: 40 }}
+          initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          className={`max-w-5xl mx-auto rounded-3xl p-12 sm:p-16 text-center relative overflow-hidden ${darkMode
-            ? 'bg-gradient-to-br from-blue-900/50 via-purple-900/50 to-blue-900/50 border border-white/10'
-            : 'bg-gradient-to-br from-blue-600 via-purple-600 to-blue-600'
+          viewport={{ once: true, amount: 0.25 }}
+          className={`relative mx-auto max-w-5xl overflow-hidden rounded-3xl p-7 text-center sm:p-10 lg:p-12 ${darkMode
+            ? 'bg-slate-900 border border-white/10'
+            : 'bg-[#1d3557]'
             } shadow-2xl`}
         >
-          <div className="absolute inset-0 overflow-hidden opacity-20">
-            <div className="absolute w-64 h-64 rounded-full bg-white blur-3xl -top-20 -left-20 animate-pulse"></div>
-            <div className="absolute w-64 h-64 rounded-full bg-white blur-3xl -bottom-20 -right-20 animate-pulse" style={{ animationDelay: '1s' }}></div>
-          </div>
-
           <div className="relative z-10">
-            <h2 className="text-4xl sm:text-5xl font-black mb-6 text-white">
+            <h2 className="mb-5 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
               Need Bulk Orders or Customization?
             </h2>
-            <p className="text-lg sm:text-xl mb-10 leading-relaxed text-white/90 max-w-2xl mx-auto">
+            <p className="mx-auto mb-8 max-w-2xl text-base leading-7 text-white/70 sm:text-lg">
               We offer special pricing for bulk orders and custom manufacturing solutions tailored to your business needs.
             </p>
             <div className="flex justify-center">
@@ -570,7 +631,7 @@ export default function Shop({ mode = 'light' }) {
                 label="Connect via WhatsApp"
                 message="Hi, I am interested in placing a bulk order."
                 darkMode={true}
-                className="px-10 py-5 rounded-2xl font-black text-base uppercase tracking-widest shadow-2xl"
+                className="!rounded-full !bg-[#9b7133] !px-7 !py-3 !text-sm !font-semibold !text-white shadow-lg hover:!bg-[#805b22]"
               />
             </div>
           </div>
